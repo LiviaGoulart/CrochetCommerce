@@ -103,9 +103,16 @@ $route->put("/update-client", "Users:updateClient");
 $route->delete("/delete-client", "Users:deleteClient");
 $route->post("/photo-client", "Users:uploadPhotoClient");
 
+$route->group(null);
 
-//$route->group(null);
 
+$route->group("/favorites");
+
+$route->get("/list", "Favorites:list");
+$route->post("/add", "Favorites:add");
+$route->delete("/remove/{product_id}", "Favorites:remove");
+
+$route->group(null);
 
 $route->dispatch();
 

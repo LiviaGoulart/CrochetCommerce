@@ -2,13 +2,16 @@
 import FaqService from "../../_common/classes/FaqService.js";
 import ProductService from "../../_common/classes/ProductService.js";
 import OrderService from "../../_common/classes/OrderService.js";
+import FavoriteService from "../../_common/classes/FavoriteService.js";
 
 const faqService = new FaqService();
 const productService = new ProductService();
 const orderService = new OrderService();
+const favoriteService = new FavoriteService();
 
 let products = [];
 let cart = [];
+let favoriteIds = new Set();
 
 // Usuário logado
 function getUser() {
@@ -64,13 +67,6 @@ const cartTotal = document.querySelector("#cart-total");
 const closeCartButton = document.querySelector("#close-cart");
 const checkoutButton = document.querySelector("#checkout-button");
 
-
-cartButton.addEventListener("click", () => {
-    cartPanel.hidden = false;
-    renderCart();
-}); 
-
-
 // Categorias
 const categoryMap = {
     "Amigurumi": [7],
@@ -87,6 +83,122 @@ function formatPrice(value) {
         style: "currency",
         currency: "BRL"
     });
+}
+
+function updateFavoritesCount() {
+    const favoritesCount = document.querySelector("#favorites-count");
+
+    if (favoritesCount) {
+        favoritesCount.textContent = favoriteIds.size;
+    }
+}
+
+// Carregar favoritos do cliente
+async function loadFavorites() {
+    const user = getUser();
+
+    if (!user || !user.token || Number(user.typeId) !== 1) {
+        favoriteIds.clear();
+        return;
+    }
+
+    try {
+        favoriteService.setAuthToken(user.token);
+
+        const response = await favoriteService.list();
+
+        if (response.code && response.code >= 400) {
+            throw new Error(response.message || "Não foi possível carregar os favoritos.");
+        }
+
+        const favorites = Array.isArray(response.data)
+            ? response.data
+            : [];
+
+        favoriteIds = new Set(
+            favorites.map(favorite =>
+                Number(
+                    favorite.id ??
+                    favorite.products_id ??
+                    favorite.productsId
+                )
+            )
+        );
+
+        updateFavoritesCount();
+
+        // Atualiza os corações depois de carregar os favoritos
+        filterProducts();
+
+    } catch (error) {
+        console.error("Erro ao carregar favoritos:", error);
+    }
+}
+
+// Adicionar ou remover favorito
+async function toggleFavorite(product, favoriteButton) {
+    const user = getUser();
+
+    if (!user || !user.token) {
+        alert("Faça login como cliente para favoritar produtos.");
+        window.location.href = "login.html";
+        return;
+    }
+
+    if (Number(user.typeId) !== 1) {
+        alert("Somente clientes podem favoritar produtos.");
+        return;
+    }
+
+    const productId = Number(product.id);
+    const isFavorite = favoriteIds.has(productId);
+
+    favoriteButton.disabled = true;
+
+    try {
+        favoriteService.setAuthToken(user.token);
+
+        console.log("Token:", user.token);
+        console.log("Produto:", productId);
+        console.log("Enviando favorito...");
+
+        let response;
+
+        if (isFavorite) {
+            response = await favoriteService.remove(productId);
+        } else {
+            response = await favoriteService.add(productId);
+        }
+
+
+
+        if (response.code && response.code >= 400) {
+            throw new Error(response.message || "Não foi possível atualizar os favoritos.");
+        }
+
+        if (isFavorite) {
+            favoriteIds.delete(productId);
+        } else {
+            favoriteIds.add(productId);
+        }
+
+        updateFavoritesCount();
+
+        favoriteButton.textContent = favoriteIds.has(productId) ? "♥" : "♡";
+        favoriteButton.setAttribute(
+            "aria-label",
+            favoriteIds.has(productId)
+                ? "Remover dos favoritos"
+                : "Adicionar aos favoritos"
+        );
+
+    } catch (error) {
+        console.error("Erro ao atualizar favorito:", error);
+        alert(error.message || "Não foi possível atualizar os favoritos.");
+
+    } finally {
+        favoriteButton.disabled = false;
+    }
 }
 
 // Carregar produtos
@@ -315,11 +427,17 @@ function renderProducts(list) {
         const favoriteButton = document.createElement("button");
         favoriteButton.className = "favorite-button";
         favoriteButton.type = "button";
-        favoriteButton.textContent = "♡";
+
+        const isFavorite = favoriteIds.has(Number(product.id));
+
+        favoriteButton.textContent = isFavorite ? "♥" : "♡";
+        favoriteButton.setAttribute(
+            "aria-label",
+            isFavorite ? "Remover dos favoritos" : "Adicionar aos favoritos"
+        );
 
         favoriteButton.addEventListener("click", () => {
-            favoriteButton.textContent =
-                favoriteButton.textContent === "♡" ? "♥" : "♡";
+            toggleFavorite(product, favoriteButton);
         });
 
         const info = document.createElement("section");
@@ -485,7 +603,10 @@ if (profileButton) {
     });
 }
 
+
+
 // Inicialização
 renderCart();
 loadProducts();
+loadFavorites();
 fetchFAQs();
